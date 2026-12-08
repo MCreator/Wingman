@@ -12,7 +12,13 @@ repositories {
 }
 
 group = 'net.mcreator.wingman'
-version = new JsonSlurper().parse(file('src/main/resources/plugin.json'))['info']['version']
+def pluginJson = new JsonSlurper().parse(file('src/main/resources/plugin.json'))
+version = pluginJson['info']['version']
+
+// Lowest MCreator version the plugin supports, e.g. 2026003 or 202600344621 (with build number) -> "2026.3"
+def mcreatorVersion = pluginJson['supportedversions']
+        .collect { it.toString()[0..6] }.min()
+        .with { "${it[0..3]}.${it[4..6] as int}" }
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
@@ -46,7 +52,14 @@ rootProject.project(':MCreator').afterEvaluate { mcreator ->
 }
 
 tasks.jar {
-    archiveFileName.set("wingman.zip")
+    archiveFileName.set("Wingman-${version}-for-${mcreatorVersion}.zip")
+
+    // The archive name changes with the version, and build/libs is used as MCreator's plugins folder,
+    // so remove archives of other versions to prevent the plugin from being loaded more than once
+    def libsDir = destinationDirectory
+    doFirst {
+        libsDir.get().asFile.listFiles()?.findAll { it.name.endsWith('.zip') }?.each { it.delete() }
+    }
 
     // Exported libraries are unpacked into the plugin, so their shared files (licenses, manifests) collide
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE

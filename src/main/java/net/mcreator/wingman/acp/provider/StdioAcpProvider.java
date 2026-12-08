@@ -21,13 +21,16 @@ package net.mcreator.wingman.acp.provider;
 
 import com.agentclientprotocol.sdk.client.transport.AgentParameters;
 import com.agentclientprotocol.sdk.client.transport.StdioAcpClientTransport;
-import com.agentclientprotocol.sdk.json.jackson3.Jackson3AcpJsonMapperSupplier;
+import com.agentclientprotocol.sdk.json.jackson3.Jackson3AcpJsonMapper;
 import com.agentclientprotocol.sdk.spec.AcpClientTransport;
+import com.agentclientprotocol.sdk.spec.AcpSchema;
 import net.mcreator.io.OS;
 import net.mcreator.ui.init.L10N;
 import net.mcreator.wingman.util.ExecutableFinder;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.type.TypeFactory;
 
 import javax.annotation.Nullable;
 import java.nio.file.Path;
@@ -70,8 +73,12 @@ public abstract class StdioAcpProvider extends AcpProvider {
 		LOG.info("Starting agent {}: {}", name(), commandLine);
 		AgentParameters parameters = AgentParameters.builder(commandLine.getFirst())
 				.args(commandLine.subList(1, commandLine.size())).env(environment).build();
+		// Jackson is provided by MCreator, so it can not see the ACP classes of this plugin when it resolves
+		// them by name (deduction-based polymorphic types), unless told which class loader defines them
+		JsonMapper jsonMapper = Jackson3AcpJsonMapper.defaultJsonMapper().rebuild().typeFactory(
+				TypeFactory.createDefaultInstance().withClassLoader(AcpSchema.class.getClassLoader())).build();
 		StdioAcpClientTransport transport = new StdioAcpClientTransport(parameters,
-				new Jackson3AcpJsonMapperSupplier().get());
+				new Jackson3AcpJsonMapper(jsonMapper));
 		transport.setStdErrorHandler(line -> LOG.debug("[{}] {}", id(), line));
 		transport.setExceptionHandler(e -> LOG.warn("ACP transport error", e));
 		return transport;

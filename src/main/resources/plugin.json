@@ -9,7 +9,7 @@
   "javaplugin": "net.mcreator.wingman.WingmanPlugin",
   "info": {
     "name": "MCreator Wingman",
-    "version": "1.0",
+    "version": "1.0.1",
     "description": "A plugin to connect agents with MCreator",
     "author": "Pylo"
   }

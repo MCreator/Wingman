@@ -907,8 +907,12 @@ public final class ChatsPanel extends JPanel {
 	}
 
 	private void scrollToBottom() {
-		JScrollBar bar = messagesScroll.getVerticalScrollBar();
-		bar.setValue(bar.getMaximum());
+		// Deferred and validated so the scrollbar maximum reflects the layout of the changes made in this event
+		SwingUtilities.invokeLater(() -> {
+			messagesScroll.validate();
+			JScrollBar bar = messagesScroll.getVerticalScrollBar();
+			bar.setValue(bar.getMaximum());
+		});
 	}
 
 }

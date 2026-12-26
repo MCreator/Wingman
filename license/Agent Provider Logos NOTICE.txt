@@ -1,0 +1,24 @@
+Agent provider logos
+====================
+
+MCreator Wingman shows the logo of each supported agent next to its name, so users can tell the agents apart.
+These logos are located in `themes/default_dark/images/wingman/provider`:
+
+    claude-code.svg         Claude Code
+    codex.svg               Codex
+    cursor.svg              Cursor
+    gemini.svg              Gemini CLI
+    github-copilot-cli.svg  GitHub Copilot
+    goose.svg               goose
+    opencode.svg            OpenCode
+    qwen-code.svg           Qwen Code
+
+The logos and the product names they stand for are trademarks and property of their respective owners. They are used
+only to identify the agents MCreator Wingman can connect to. Their use does not imply any affiliation with,
+sponsorship by, or endorsement by their owners.
+
+The logos are not licensed under the GPL-3.0 license of MCreator Wingman, and no rights to them are granted by this
+project. All rights to them remain with their respective owners.
+
+The logo files were obtained from the Agent Client Protocol registry (https://github.com/agentclientprotocol/registry)
+and recolored to match the MCreator themes.

@@ -34,3 +34,7 @@ this project. Copyright 2026 Pylo and contributors.
 
 The plugin bundles several third-party libraries. License files and notices for these libraries are located in the
 `license` subdirectory and are shipped with the plugin.
+
+The logos of the agent providers are trademarks and property of their respective owners and are not covered by the
+GPL-3.0 license of this project. They are used only to identify the agents the plugin can connect to, see
+`license/Agent Provider Logos NOTICE.txt`.

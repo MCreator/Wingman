@@ -20,6 +20,7 @@
 package net.mcreator.wingman.acp;
 
 import net.mcreator.util.StringUtils;
+import net.mcreator.wingman.data.Attachment;
 import net.mcreator.wingman.data.ChatMessage;
 
 import javax.annotation.Nullable;
@@ -76,7 +77,7 @@ public final class SessionPrompts {
 		StringBuilder transcript = new StringBuilder();
 		for (ChatMessage message : history) {
 			String entry = switch (message.role()) {
-				case USER -> "User: " + message.text();
+				case USER -> "User: " + message.text() + attachmentsTranscript(message);
 				case ASSISTANT -> "Assistant: " + message.text();
 				case THOUGHT -> null; // Thoughts are not relayed, only the responses shown to the user
 				case TOOL_REQUEST -> "Tool call " + message.toolName() + ": " + abbreviate(message.toolArguments());
@@ -91,6 +92,26 @@ public final class SessionPrompts {
 			}
 		}
 		return transcript.toString();
+	}
+
+	// Images are only named, as a transcript is text. Snippets are cut like tool arguments and results
+	private static String attachmentsTranscript(ChatMessage message) {
+		StringBuilder attachments = new StringBuilder();
+		for (Attachment attachment : message.attachmentList()) {
+			attachments.append(switch (attachment.kind()) {
+				case IMAGE -> "\n[Attached image: " + attachment.name() + "]";
+				case SNIPPET -> "\n[Attached text: " + attachment.name() + "]\n" + abbreviate(attachment.data());
+			});
+		}
+		return attachments.toString();
+	}
+
+	/**
+	 * @return Text of a snippet attachment as it is sent to the agent along the message it is attached to
+	 */
+	static String snippetBlock(Attachment attachment) {
+		return "<attached_text name=\"" + attachment.name().replace('"', '\'') + "\">\n" + attachment.data()
+				+ "\n</attached_text>";
 	}
 
 	private static String abbreviate(@Nullable String text) {

@@ -21,6 +21,8 @@ package net.mcreator.wingman.data;
 
 import net.mcreator.ui.MCreator;
 
+import java.util.List;
+
 public abstract class AssistantService {
 
 	protected final ChatHistoryStorage historyStorage;
@@ -33,7 +35,11 @@ public abstract class AssistantService {
 		return historyStorage;
 	}
 
-	abstract public void stream(ChatConversation conversation, String messageText, StreamListener listener);
+	/**
+	 * @param attachments Attachments of the message, the message text may be empty if there are any
+	 */
+	abstract public void stream(ChatConversation conversation, String messageText, List<PendingAttachment> attachments,
+			StreamListener listener);
 
 	/**
 	 * Cancels the request currently streaming for the given conversation, if any. The implementation must

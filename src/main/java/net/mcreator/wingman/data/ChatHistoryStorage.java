@@ -38,6 +38,7 @@ public final class ChatHistoryStorage {
 	private static final Logger LOG = LogManager.getLogger(ChatHistoryStorage.class);
 
 	private static final String CONVERSATION_EXTENSION = ".wgm";
+	private static final String TEMPORARY_DIR = "temp";
 	private static final Gson gson = new GsonBuilder().setPrettyPrinting().create();
 
 	private final MCreator mcreator;
@@ -81,6 +82,16 @@ public final class ChatHistoryStorage {
 
 	public boolean delete(String conversationId) {
 		return getConversationFile(conversationId).delete();
+	}
+
+	/**
+	 * Writes the image to a temporary file in the workspace, for agents that can only be given an image as a file.
+	 * The caller deletes the file when the agent no longer needs it.
+	 */
+	public File writeTemporaryImage(byte[] pngFile) {
+		File file = new File(new File(getWingmanDir(), TEMPORARY_DIR), UUID.randomUUID() + ".png");
+		FileIO.writeBytesToFile(pngFile, file);
+		return file;
 	}
 
 	private File getWingmanDir() {

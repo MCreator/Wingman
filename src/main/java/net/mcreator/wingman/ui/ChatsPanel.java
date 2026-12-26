@@ -31,6 +31,7 @@ import net.mcreator.ui.init.L10N;
 import net.mcreator.ui.init.UIRES;
 import net.mcreator.ui.laf.themes.Theme;
 import net.mcreator.util.StringUtils;
+import net.mcreator.util.image.ImageUtils;
 import net.mcreator.wingman.data.*;
 import net.mcreator.wingman.data.StreamListener.PermissionDecision;
 import net.mcreator.wingman.data.StreamListener.PermissionRequest;
@@ -38,6 +39,7 @@ import net.mcreator.wingman.preferences.WingmanPreferences;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import javax.annotation.Nullable;
 import javax.swing.*;
 import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
@@ -45,6 +47,8 @@ import javax.swing.event.DocumentListener;
 import javax.swing.text.DefaultCaret;
 import java.awt.*;
 import java.awt.event.*;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -66,6 +70,14 @@ public final class ChatsPanel extends JPanel {
 	private static final int COMPOSER_MIN_ROWS = 2;
 	private static final int COMPOSER_MAX_ROWS = 9;
 
+	// Pasted text of at least this many characters or lines is attached instead of being inserted into the input
+	private static final int SNIPPET_MIN_CHARS = 2000;
+	private static final int SNIPPET_MIN_LINES = 20;
+	private static final int SNIPPET_MAX_CHARS = 100_000;
+
+	// Larger images are scaled down to this length of their longer side before they are attached
+	private static final int IMAGE_MAX_SIZE = 2000;
+
 	private final ScrollablePanel messagesPanel = new ScrollablePanel();
 	private final JScrollPane messagesScroll;
 	private final CardLayout contentCardLayout = new CardLayout();
@@ -75,6 +87,10 @@ public final class ChatsPanel extends JPanel {
 	private JScrollPane inputScroll;
 
 	private final JButton sendButton = new JButton(UIRES.get("wingman.send"));
+
+	// Attachments of the message being composed
+	private final List<PendingAttachment> pendingAttachments = new ArrayList<>();
+	private final AttachmentChips pendingAttachmentChips = new AttachmentChips();
 
 	private final AssistantService assistantService;
 	private final ChatHistoryStorage historyStorage;
@@ -314,10 +330,11 @@ public final class ChatsPanel extends JPanel {
 		}
 
 		historyStorage.delete(conversationId);
+		// The view, with the message being composed, is only reset when the conversation it shows is gone
 		if (activeConversation.id().equals(conversationId)) {
 			activeConversation = historyStorage.newConversation();
+			reloadActiveConversationView();
 		}
-		reloadActiveConversationView();
 	}
 
 	private void reloadActiveConversationView() {
@@ -328,6 +345,8 @@ public final class ChatsPanel extends JPanel {
 			appendHistoryMessage(message, historyToolPanels);
 		}
 		inputArea.setText("");
+		pendingAttachments.clear();
+		refreshPendingAttachments();
 		refreshContextUsage();
 		updateContentView();
 		SwingUtilities.invokeLater(() -> {
@@ -413,6 +432,8 @@ public final class ChatsPanel extends JPanel {
 			}
 		});
 		ComponentUtils.deriveFont(inputArea, 13);
+		inputArea.setTransferHandler(
+				new AttachmentTransferHandler(inputArea.getTransferHandler(), this::attachImage, this::attachText));
 		inputArea.getDocument().addDocumentListener(new DocumentListener() {
 			@Override public void insertUpdate(DocumentEvent e) {
 				onInputChanged();
@@ -458,6 +479,9 @@ public final class ChatsPanel extends JPanel {
 		inputScroll.setOpaque(false);
 
 		composer.add(inputScroll, BorderLayout.CENTER);
+
+		pendingAttachmentChips.setVisible(false);
+		composer.add(pendingAttachmentChips, BorderLayout.NORTH);
 
 		autoApproveCheckBox.setOpaque(false);
 		autoApproveCheckBox.setFocusPainted(false);
@@ -513,15 +537,18 @@ public final class ChatsPanel extends JPanel {
 			return;
 		}
 		String userText = inputArea.getText().trim();
-		if (userText.isEmpty()) {
+		List<PendingAttachment> attachments = List.copyOf(pendingAttachments);
+		if (userText.isEmpty() && attachments.isEmpty()) {
 			return;
 		}
 		inputArea.setText("");
+		pendingAttachments.clear();
+		refreshPendingAttachments();
 		if (checkpointedConversations.add(activeConversation.id())) {
 			// Snapshot the workspace once per conversation and MCreator session before the agent starts working
 			mcreator.getWorkspace().getHistoryManager().importantCheckpoint("wingman_conversation");
 		}
-		appendMessage(ChatMessage.user(userText));
+		appendMessage(ChatMessage.user(userText, attachments.stream().map(PendingAttachment::stored).toList()));
 		cancelRequested = false;
 		setRequestInProgress(true);
 		refreshContextUsage();
@@ -596,7 +623,7 @@ public final class ChatsPanel extends JPanel {
 			}
 		};
 
-		CompletableFuture.runAsync(() -> assistantService.stream(activeConversation, userText, listener))
+		CompletableFuture.runAsync(() -> assistantService.stream(activeConversation, userText, attachments, listener))
 				.exceptionally(error -> {
 					// A service that throws instead of reporting through the listener must not leave the UI waiting
 					Throwable cause =
@@ -605,6 +632,66 @@ public final class ChatsPanel extends JPanel {
 					listener.onError(cause.toString());
 					return null;
 				});
+	}
+
+	private void attachImage(@Nullable String name, BufferedImage image) {
+		int longerSide = Math.max(image.getWidth(), image.getHeight());
+		if (longerSide > IMAGE_MAX_SIZE) {
+			double scale = IMAGE_MAX_SIZE / (double) longerSide;
+			image = ImageUtils.toBufferedImage(
+					ImageUtils.resizeAA(image, Math.max(1, (int) Math.round(image.getWidth() * scale)),
+							Math.max(1, (int) Math.round(image.getHeight() * scale))));
+		}
+		try {
+			pendingAttachments.add(
+					PendingAttachment.image(name != null ? name : L10N.t("wingman.attachment.image"), image));
+			refreshPendingAttachments();
+		} catch (IOException e) {
+			LOG.warn("Failed to attach image", e);
+		}
+	}
+
+	/**
+	 * @return true if the pasted text was taken as an attachment, false if it should be inserted into the input
+	 */
+	private boolean attachText(String text) {
+		long lines = text.lines().count();
+		if (text.length() < SNIPPET_MIN_CHARS && lines < SNIPPET_MIN_LINES) {
+			return false;
+		}
+		if (text.length() > SNIPPET_MAX_CHARS) {
+			appendActivityEvent(L10N.t("wingman.attachment.too_long", SNIPPET_MAX_CHARS));
+			return true;
+		}
+		pendingAttachments.add(PendingAttachment.snippet(L10N.t("wingman.attachment.snippet", lines), text));
+		refreshPendingAttachments();
+		return true;
+	}
+
+	private void openPendingAttachment(Attachment attachment) {
+		if (AttachmentChips.showPreview(this, attachment, true)) {
+			removePendingAttachment(attachment);
+			inputArea.replaceSelection(attachment.data());
+			inputArea.requestFocusInWindow();
+		}
+	}
+
+	private void removePendingAttachment(Attachment attachment) {
+		// Compared by identity, as the same content may be attached more than once
+		if (pendingAttachments.removeIf(pending -> pending.stored() == attachment)) {
+			refreshPendingAttachments();
+		}
+	}
+
+	private void refreshPendingAttachments() {
+		pendingAttachmentChips.setAttachments(pendingAttachments.stream().map(PendingAttachment::stored).toList(),
+				this::openPendingAttachment, this::removePendingAttachment);
+		pendingAttachmentChips.setVisible(!pendingAttachments.isEmpty());
+		// The composer grows and shrinks with the row of chips
+		if (pendingAttachmentChips.getParent() != null) {
+			pendingAttachmentChips.getParent().revalidate();
+			pendingAttachmentChips.getParent().repaint();
+		}
 	}
 
 	private void appendMessage(ChatMessage message) {

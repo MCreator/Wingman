@@ -24,16 +24,23 @@ import net.mcreator.ui.laf.themes.Theme;
 
 import javax.annotation.Nullable;
 import java.awt.*;
+import java.util.List;
 
+/**
+ * @param attachments Attachments of a user message, null if there are none, so messages without them (and the
+ *                    history stored before attachments existed) are stored without this field
+ */
 public record ChatMessage(Role role, String initialText, @Nullable Integer thinkingDurationSeconds, String toolCallId,
-                          String toolName, String toolArguments, String toolResult) {
+                          String toolName, String toolArguments, String toolResult,
+                          @Nullable List<Attachment> attachments) {
 
 	public ChatMessage(Role role, String initialText) {
-		this(role, initialText, null, null, null, null, null);
+		this(role, initialText, null, null, null, null, null, null);
 	}
 
-	public static ChatMessage user(String text) {
-		return new ChatMessage(Role.USER, text);
+	public static ChatMessage user(String text, List<Attachment> attachments) {
+		return new ChatMessage(Role.USER, text, null, null, null, null, null,
+				attachments.isEmpty() ? null : List.copyOf(attachments));
 	}
 
 	public static ChatMessage assistant(String text) {
@@ -41,29 +48,36 @@ public record ChatMessage(Role role, String initialText, @Nullable Integer think
 	}
 
 	public static ChatMessage thought(String text, @Nullable Integer thinkingDurationSeconds) {
-		return new ChatMessage(Role.THOUGHT, text, thinkingDurationSeconds, null, null, null, null);
+		return new ChatMessage(Role.THOUGHT, text, thinkingDurationSeconds, null, null, null, null, null);
 	}
 
 	public static ChatMessage toolRequest(String toolCallId, String toolName, String toolArguments) {
-		return new ChatMessage(Role.TOOL_REQUEST, "", null, toolCallId, toolName, toolArguments, null);
+		return new ChatMessage(Role.TOOL_REQUEST, "", null, toolCallId, toolName, toolArguments, null, null);
 	}
 
 	public static ChatMessage toolResult(String toolCallId, String toolName, String toolResult) {
-		return new ChatMessage(Role.TOOL_RESULT, "", null, toolCallId, toolName, null, toolResult);
+		return new ChatMessage(Role.TOOL_RESULT, "", null, toolCallId, toolName, null, toolResult, null);
 	}
 
 	public String text() {
 		return initialText;
 	}
 
+	/**
+	 * @return Attachments of this message, empty if there are none
+	 */
+	public List<Attachment> attachmentList() {
+		return attachments == null ? List.of() : attachments;
+	}
+
 	public ChatMessage withToolName(String toolName) {
 		return new ChatMessage(role, initialText, thinkingDurationSeconds, toolCallId, toolName, toolArguments,
-				toolResult);
+				toolResult, attachments);
 	}
 
 	public ChatMessage withToolArguments(String toolArguments) {
 		return new ChatMessage(role, initialText, thinkingDurationSeconds, toolCallId, toolName, toolArguments,
-				toolResult);
+				toolResult, attachments);
 	}
 
 	public static ChatMessage system(String text) {

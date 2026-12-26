@@ -104,6 +104,15 @@ final class ChatBubble extends JPanel {
 				BorderFactory.createEmptyBorder(2, 0, 2, 0));
 		if (role == ChatMessage.Role.USER) {
 			holder.add(plainBody, BorderLayout.CENTER);
+			if (!message.attachmentList().isEmpty()) {
+				boolean hasText = !message.initialText().isBlank();
+				plainBody.setVisible(hasText);
+				AttachmentChips chips = new AttachmentChips();
+				chips.setBorder(BorderFactory.createEmptyBorder(0, 0, hasText ? 6 : 0, 0));
+				chips.setAttachments(message.attachmentList(),
+						attachment -> AttachmentChips.showPreview(this, attachment, false), null);
+				holder.add(chips, BorderLayout.NORTH);
+			}
 		} else {
 			holder.add(htmlBody, BorderLayout.CENTER);
 			setHtmlContent(message.initialText());

@@ -27,15 +27,20 @@ import net.mcreator.ui.MCreator;
 import net.mcreator.ui.init.L10N;
 import net.mcreator.wingman.acp.provider.AcpProvider;
 import net.mcreator.wingman.data.AssistantService;
+import net.mcreator.wingman.data.Attachment;
 import net.mcreator.wingman.data.ChatConversation;
 import net.mcreator.wingman.data.ChatMessage;
+import net.mcreator.wingman.data.PendingAttachment;
 import net.mcreator.wingman.data.StreamListener;
 import net.mcreator.wingman.mcp.McpToolCallMatcher;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import javax.annotation.Nullable;
+import java.io.File;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -161,15 +166,20 @@ public final class AcpChatService extends AssistantService {
 		return mcreator.getWorkspace().getWorkspaceFolder().getAbsolutePath();
 	}
 
-	@Override public void stream(ChatConversation conversation, String messageText, StreamListener listener) {
-		if (messageText == null || messageText.isBlank()) {
+	@Override
+	public void stream(ChatConversation conversation, String messageText, List<PendingAttachment> attachments,
+			StreamListener listener) {
+		if (messageText == null || (messageText.isBlank() && attachments.isEmpty())) {
 			return;
 		}
 
 		// Messages recorded before this request are relayed to the agent if the conversation gets a fresh session
 		List<ChatMessage> history = conversation.messages();
-		conversation.addMessage(ChatMessage.user(messageText));
+		conversation.addMessage(
+				ChatMessage.user(messageText, attachments.stream().map(PendingAttachment::stored).toList()));
 
+		// Image files written for agents that do not accept images in prompts, deleted when the request is over
+		List<File> temporaryFiles = new ArrayList<>();
 		ActiveRequest active = new ActiveRequest(conversation, listener, toolCallMatcher);
 		String sessionId = null;
 		clearToolCallMatcher();
@@ -181,7 +191,7 @@ public final class AcpChatService extends AssistantService {
 			// part of the local history
 			String promptText = session.fresh() ? SessionPrompts.firstPrompt(history, messageText) : messageText;
 			AcpSchema.PromptResponse response = client().prompt(
-					new AcpSchema.PromptRequest(sessionId, List.of(new AcpSchema.TextContent(promptText))));
+					new AcpSchema.PromptRequest(sessionId, promptContent(promptText, attachments, temporaryFiles)));
 			active.complete(response.stopReason());
 		} catch (Throwable e) {
 			// Errors (e.g. ServiceConfigurationError, NoClassDefFoundError) are reported too, so the UI never waits forever
@@ -198,7 +208,40 @@ public final class AcpChatService extends AssistantService {
 				activeRequests.remove(sessionId, active);
 			}
 			clearToolCallMatcher();
+			temporaryFiles.forEach(File::delete);
 		}
+	}
+
+	// The text of the prompt is followed by one block for each attachment of the message
+	private List<AcpSchema.ContentBlock> promptContent(String promptText, List<PendingAttachment> attachments,
+			List<File> temporaryFiles) {
+		List<AcpSchema.ContentBlock> content = new ArrayList<>();
+		if (!promptText.isBlank()) {
+			content.add(new AcpSchema.TextContent(promptText));
+		}
+		boolean imagesSupported = client().getAgentCapabilities().supportsImageContent();
+		for (PendingAttachment pending : attachments) {
+			Attachment attachment = pending.stored();
+			switch (attachment.kind()) {
+			case SNIPPET -> content.add(new AcpSchema.TextContent(SessionPrompts.snippetBlock(attachment)));
+			case IMAGE -> {
+				// The agent gets the image in full size, even if the history only keeps a preview of it
+				byte[] pngFile = pending.fullImageFile();
+				if (imagesSupported) {
+					content.add(new AcpSchema.ImageContent("image", Base64.getEncoder().encodeToString(pngFile),
+							"image/png", null, null, null));
+				} else {
+					// Agents that do not accept images in prompts may still be able to open a file with their tools
+					File file = historyStorage.writeTemporaryImage(pngFile);
+					temporaryFiles.add(file);
+					content.add(new AcpSchema.TextContent(
+							"[The user attached the image \"" + attachment.name() + "\", stored in the file "
+									+ file.getAbsolutePath() + " until you finish responding to this message]"));
+				}
+			}
+			}
+		}
+		return content;
 	}
 
 	private void clearToolCallMatcher() {

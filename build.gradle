@@ -104,6 +104,7 @@ tasks.register('runMCreatorWithPlugin', JavaExec) {
     dependsOn jar
 
     environment("MCREATOR_PLUGINS_FOLDER", file("./build/libs"))
+    environment("MCREATOR_PLUGINS_DEV", "1")
 
     jvmArgs '--add-opens', 'java.base/java.lang=ALL-UNNAMED'
 

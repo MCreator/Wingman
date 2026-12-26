@@ -21,15 +21,19 @@ package net.mcreator.wingman.acp.provider.impl;
 
 import net.mcreator.wingman.acp.provider.AgentCommand;
 import net.mcreator.wingman.acp.provider.StdioAcpProvider;
+import net.mcreator.wingman.util.ExecutableFinder;
 
 public final class ClaudeCodeProvider extends StdioAcpProvider {
 
 	public ClaudeCodeProvider() {
-		super("claude-code", "Claude Code", "Anthropic's Claude via the claude-agent-acp adapter", "claude login");
+		super("claude-code", "Claude Code", "Anthropic's Claude via the claude-agent-acp adapter", "claude auth login");
 	}
 
 	@Override public AgentCommand command() {
-		return command("claude-agent-acp");
+		// The adapter was published as claude-code-acp before it was renamed, older installs only have that command
+		boolean legacyOnly = ExecutableFinder.find("claude-agent-acp").isEmpty() && ExecutableFinder.find(
+				"claude-code-acp").isPresent();
+		return command(legacyOnly ? "claude-code-acp" : "claude-agent-acp");
 	}
 
 }

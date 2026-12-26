@@ -163,11 +163,12 @@ public class WingmanPreferencesPanel extends JPanel {
 			description.setText(value.description());
 
 			Optional<Path> executable = installed.get(value);
-			status.setVisible(executable != null); // the custom provider has no known executable to check
-			if (executable != null) {
-				status.setText(executable.map(path -> L10N.t("wingman.provider.installed", path))
-						.orElse(L10N.t("wingman.provider.not_installed")));
-			}
+			// The custom provider has no known executable to check, its status line is kept blank instead of hidden,
+			// so all entries of the list are of the same height
+			status.setText(executable == null ?
+					" " :
+					executable.map(path -> L10N.t("wingman.provider.installed", path))
+							.orElse(L10N.t("wingman.provider.not_installed")));
 
 			Color altForeground = isSelected ? list.getSelectionForeground() : Theme.current().getAltForegroundColor();
 			name.setForeground(isSelected ? list.getSelectionForeground() : list.getForeground());

@@ -36,6 +36,9 @@ public final class AcpProviders {
 			new ClaudeCodeProvider(),
 			new CodexProvider(),
 			new OpenCodeProvider(),
+			new GeminiProvider(),
+			new GooseProvider(),
+			new QwenCodeProvider(),
 			CUSTOM
 			//@formatter:on
 	);

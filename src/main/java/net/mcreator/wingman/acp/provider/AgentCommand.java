@@ -23,7 +23,7 @@ import net.mcreator.wingman.util.ExecutableFinder;
 
 import javax.annotation.Nonnull;
 import java.nio.file.Path;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -36,15 +36,45 @@ import java.util.Optional;
 public record AgentCommand(String executable, List<String> args) {
 
 	/**
-	 * @return The command of a whitespace separated command line, with an empty executable if the line is blank
+	 * @return The command of a whitespace separated command line, with an empty executable if the line is blank.
+	 * Parts containing whitespace, e.g. a path, can be wrapped in single or double quotes
 	 */
 	public static AgentCommand parse(String commandLine) {
-		List<String> tokens = commandLine == null || commandLine.isBlank() ?
-				List.of() :
-				Arrays.asList(commandLine.trim().split("\\s+"));
+		List<String> tokens = commandLine == null ? List.of() : tokenize(commandLine);
 		return tokens.isEmpty() ?
 				new AgentCommand("", List.of()) :
 				new AgentCommand(tokens.getFirst(), List.copyOf(tokens.subList(1, tokens.size())));
+	}
+
+	// Backslashes are not escape characters, as they separate the parts of paths on Windows
+	private static List<String> tokenize(String commandLine) {
+		List<String> tokens = new ArrayList<>();
+		StringBuilder token = new StringBuilder();
+		boolean inToken = false;
+		char quote = 0;
+		for (char c : commandLine.toCharArray()) {
+			if (quote != 0) {
+				if (c == quote)
+					quote = 0;
+				else
+					token.append(c);
+			} else if (c == '"' || c == '\'') {
+				quote = c;
+				inToken = true;
+			} else if (Character.isWhitespace(c)) {
+				if (inToken) {
+					tokens.add(token.toString());
+					token.setLength(0);
+					inToken = false;
+				}
+			} else {
+				token.append(c);
+				inToken = true;
+			}
+		}
+		if (inToken)
+			tokens.add(token.toString());
+		return tokens;
 	}
 
 	public Optional<Path> resolveExecutable() {

@@ -20,14 +20,18 @@
 package net.mcreator.wingman.util;
 
 import net.mcreator.io.OS;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -36,13 +40,69 @@ import java.util.stream.Collectors;
  */
 public final class ExecutableFinder {
 
+	private static final Logger LOG = LogManager.getLogger(ExecutableFinder.class);
+
 	private static final List<String> WINDOWS_EXTENSIONS = List.of(".exe", ".cmd", ".bat", ".com");
 
 	// Common locations of user-installed tools that are often missing from PATH of applications started from a launcher
 	private static final List<String> EXTRA_UNIX_DIRECTORIES = List.of("/usr/local/bin", "/opt/homebrew/bin",
 			System.getProperty("user.home") + "/.local/bin");
 
-	// PATH of this process with a few common tool locations added
+	// Line printed before PATH by the shell, as the profile of the user may print text of its own
+	private static final String SHELL_PATH_MARKER = "__WINGMAN_PATH__";
+
+	// PATH of the shell of the user, resolved on first use. Applications started from a launcher (always the case on
+	// macOS) do not get the PATH the shell profile sets up, which is where version managers (nvm, fnm, volta, ...) and
+	// installers of the agents add their tools, and often node needed to run them
+	private static final class ShellPath {
+
+		private static final List<Path> DIRECTORIES = read();
+
+		private static List<Path> read() {
+			String shell = System.getenv("SHELL");
+			if (OS.getOS() == OS.WINDOWS || shell == null || shell.isBlank())
+				return List.of();
+
+			Path output = null;
+			try {
+				output = Files.createTempFile("wingman-path", ".txt");
+				// Interactive login shell, so the profile and the rc file are both loaded like in a terminal. The
+				// output goes to a file, so a profile printing a lot or never finishing can not block reading it
+				Process process = new ProcessBuilder(shell, "-ilc",
+						"echo " + SHELL_PATH_MARKER + "; printenv PATH").redirectInput(new File("/dev/null"))
+						.redirectOutput(output.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+				if (!process.waitFor(5, TimeUnit.SECONDS)) {
+					process.destroyForcibly();
+					LOG.warn("Shell {} did not report its PATH in time", shell);
+					return List.of();
+				}
+
+				List<String> lines = Files.readAllLines(output);
+				int marker = lines.lastIndexOf(SHELL_PATH_MARKER);
+				if (marker < 0 || marker + 1 >= lines.size())
+					return List.of();
+
+				List<Path> directories = new ArrayList<>();
+				for (String entry : lines.get(marker + 1).split(File.pathSeparator)) {
+					if (!entry.isBlank())
+						toPath(entry.trim()).ifPresent(directories::add);
+				}
+				return directories;
+			} catch (IOException e) {
+				LOG.warn("Failed to read PATH of shell {}", shell, e);
+				return List.of();
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				return List.of();
+			} finally {
+				if (output != null)
+					output.toFile().delete();
+			}
+		}
+
+	}
+
+	// PATH of this process, with PATH of the shell of the user and a few common tool locations added
 	private static List<Path> searchPath() {
 		List<Path> directories = new ArrayList<>();
 		String path = System.getenv("PATH");
@@ -53,6 +113,10 @@ public final class ExecutableFinder {
 			}
 		}
 		if (OS.getOS() != OS.WINDOWS) {
+			for (Path directory : ShellPath.DIRECTORIES) {
+				if (!directories.contains(directory))
+					directories.add(directory);
+			}
 			for (String extra : EXTRA_UNIX_DIRECTORIES) {
 				Path directory = Path.of(extra);
 				if (!directories.contains(directory) && Files.isDirectory(directory))

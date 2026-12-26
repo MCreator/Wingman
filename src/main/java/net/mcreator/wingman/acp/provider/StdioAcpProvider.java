@@ -58,12 +58,19 @@ public abstract class StdioAcpProvider extends AcpProvider {
 		List<String> commandLine = new ArrayList<>();
 		String fileName = executable.getFileName().toString().toLowerCase(Locale.ROOT);
 		if (OS.getOS() == OS.WINDOWS && (fileName.endsWith(".cmd") || fileName.endsWith(".bat"))) {
-			// Batch scripts, e.g. the shims of npm installed tools, need the command interpreter
+			// Batch scripts, e.g. the shims of npm installed tools, need the command interpreter. With /s, it runs
+			// what is inside the outer quotes as is, so the script and its arguments can be quoted on their own
 			commandLine.add("cmd.exe");
+			commandLine.add("/s");
 			commandLine.add("/c");
+			StringJoiner script = new StringJoiner(" ", "\"", "\"");
+			script.add(quoteForCmd(executable.toString()));
+			command.args().forEach(arg -> script.add(quoteForCmd(arg)));
+			commandLine.add(script.toString());
+		} else {
+			commandLine.add(executable.toString());
+			commandLine.addAll(command.args());
 		}
-		commandLine.add(executable.toString());
-		commandLine.addAll(command.args());
 
 		// The SDK passes only a few environment variables to the agent by default, but agents expect the whole
 		// environment like in a shell (e.g., for tokens or proxies), with PATH covering the tools Wingman finds
@@ -82,6 +89,13 @@ public abstract class StdioAcpProvider extends AcpProvider {
 		transport.setStdErrorHandler(line -> LOG.debug("[{}] {}", id(), line));
 		transport.setExceptionHandler(e -> LOG.warn("ACP transport error", e));
 		return transport;
+	}
+
+	// Quotes a part of a command line of the Windows command interpreter if it would be split or interpreted otherwise
+	private static String quoteForCmd(String part) {
+		return part.isEmpty() || part.chars().anyMatch(c -> Character.isWhitespace(c) || "&|<>^()".indexOf(c) >= 0) ?
+				'"' + part + '"' :
+				part;
 	}
 
 	protected static AgentCommand command(String executable, String... args) {
